@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#d71920">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; frame-src https://script.google.com https://*.googleusercontent.com; img-src 'self' https: data:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://script.google.com https://*.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none';">
+<title>Ajinomoto Recruitment System Gateway</title>
+<link rel="icon" type="image/png" href="https://upload.wikimedia.org/wikipedia/commons/0/01/Ajinomoto_Group_Global_Brand_logo.png">
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#f4f7fb;font-family:'Segoe UI',Arial,sans-serif}
+iframe{border:none;width:100vw;height:100vh;display:block;background:#f4f7fb}
+#loader{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#fff;z-index:999;transition:opacity .4s ease}
+#loader img{width:110px;animation:pulseLogo 1.8s ease-in-out infinite;filter:drop-shadow(0 8px 20px rgba(215,25,32,.18))}
+#loader .text{color:#6b7280;font-size:13px;font-weight:700;letter-spacing:.5px}
+#loader .ring{width:34px;height:34px;border-radius:50%;border:3px solid rgba(215,25,32,.08);border-top:3px solid #d71920;animation:spin 1s linear infinite}
+@keyframes pulseLogo{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(1.06);opacity:1}}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loader.hide{opacity:0;pointer-events:none}
+#errorBox{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#fff;color:#1f2937;text-align:center;padding:24px;z-index:998}
+#errorBox img{width:80px;opacity:.9}
+#errorBox h2{margin:0;font-size:18px}
+#errorBox p{margin:0;font-size:13px;color:#6b7280;max-width:420px;line-height:1.6}
+#errorBox button{margin-top:8px;padding:10px 22px;border:none;border-radius:12px;background:linear-gradient(135deg,#d71920,#ab1017);color:#fff;font-weight:700;font-size:13px;cursor:pointer}
+#clickjackWarning{position:fixed;inset:0;background:#050710;color:#fff;display:none;align-items:center;justify-content:center;text-align:center;font-size:13px;z-index:99999;padding:24px}
+</style>
+</head>
+<body>
+
+<div id="clickjackWarning">Mendeteksi upaya penyisipan halaman. Mengalihkan ke sumber resmi&hellip;</div>
+<script>
+(function(){
+  if(window.top!==window.self){
+    var w=document.getElementById('clickjackWarning');
+    if(w)w.style.display='flex';
+    try{window.top.location.href=window.self.location.href}catch(e){
+      document.documentElement.innerHTML='<body style="background:#050710;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;padding:24px;">Halaman ini tidak boleh dibuka di dalam frame situs lain.</body>';
+      throw new Error('Blocked: possible clickjacking attempt');
+    }
+  }
+})();
+</script>
+
+<div id="loader">
+  <img src="https://upload.wikimedia.org/wikipedia/commons/0/01/Ajinomoto_Group_Global_Brand_logo.png" alt="Ajinomoto">
+  <div class="ring"></div>
+  <div class="text">MEMUAT SISTEM REKRUTMEN AJINOMOTO&hellip;</div>
+</div>
+
+<div id="errorBox">
+  <img src="https://upload.wikimedia.org/wikipedia/commons/0/01/Ajinomoto_Group_Global_Brand_logo.png" alt="Ajinomoto">
+  <h2>Gagal memuat sistem</h2>
+  <p>Sistem tidak dapat dimuat. Silakan periksa koneksi internet Anda, atau coba muat ulang halaman. Jika masalah berlanjut, hubungi Administrator HR.</p>
+  <button onclick="location.reload()">Muat Ulang</button>
+</div>
+
+<iframe
+  id="appFrame"
+  title="Ajinomoto Recruitment System"
+  allow="clipboard-write; geolocation; camera"
+  referrerpolicy="strict-origin-when-cross-origin"
+></iframe>
+
+<script>
+const GAS_EXEC_URL = "https://script.google.com/macros/s/AKfycbxbAdYrOVKlxCBwj-aFxUdt6BrV4EqzrSWhA4lafnVOAa5YJ7WozMfHrYV1bGNw75le/exec";
+
+// Halaman yang tersedia. Tidak lagi dipetakan dari hash - hanya dipakai
+// untuk validasi & fallback saat load pertama (misal ada ?p=... dari link luar),
+// dan sekarang juga untuk menormalisasi nama page yang datang dari postMessage
+// (yang dikirim huruf kecil oleh ajnGoTo() di masing-masing halaman GAS).
+const PAGE_MAP = {
+  ''           : 'Landing',
+  'landing'    : 'Landing',
+  'index'      : 'Index',
+  'adminlogin' : 'AdminLogin',
+  'applicant'  : 'Applicant',
+  'dashboard'  : 'Dashboard'
+};
+
+const STORAGE = {
+  lastPage    : 'ajinomoto_last_page',
+  job         : 'ajinomoto_job',
+  universitas : 'ajinomoto_universitas',
+  token       : 'ajinomoto_token',
+  auth        : 'ajinomoto_auth'
+};
+
+const PROTECTED_PAGES = ['Dashboard'];
+const ROOT_URL = window.location.origin + window.location.pathname;
+
+function isAllowedOrigin(origin){
+  if(!origin || origin==='null') return true;
+  if(origin==='https://script.google.com') return true;
+  try{
+    var host=new URL(origin).hostname;
+    return host==='script.google.com' ||
+           host.endsWith('.googleusercontent.com') ||
+           host.endsWith('.google.com') ||
+           host.endsWith('.googleapis.com');
+  }catch(e){ return true; }
+}
+
+// Menormalisasi nama page apapun casing-nya (mis. 'index', 'Index', 'INDEX')
+// ke bentuk kapital resmi yang dipakai buildIframeUrl()/Code.gs. Kalau tidak
+// dikenali di PAGE_MAP, dikembalikan apa adanya sebagai fallback.
+function normalizePageName(page){
+  if(!page) return page;
+  return PAGE_MAP[String(page).toLowerCase()] || page;
+}
+
+let loader   = document.getElementById('loader');
+let errorBox = document.getElementById('errorBox');
+let frame    = document.getElementById('appFrame');
+frame.addEventListener('load', onFrameLoad);
+let fallbackTimer = null;
+const FALLBACK_TIMEOUT_MS = 30000;
+
+// --- URL selalu bersih -------------------------------------------------
+// Setiap kali sesuatu mencoba mengubah address bar (hash, query dari luar,
+// atau navigasi internal), kita langsung tulis ulang ke ROOT_URL.
+function keepUrlClean(){
+  if(window.location.href !== ROOT_URL){
+    history.replaceState(null, '', ROOT_URL);
+  }
+}
+
+function persistParams(page, params){
+  if(page==='Applicant'){
+    const job = params.get('job');
+    const univ = params.get('universitas');
+    if(job) sessionStorage.setItem(STORAGE.job, job);
+    if(univ) sessionStorage.setItem(STORAGE.universitas, univ);
+  }
+  if(page==='Dashboard'){
+    const token = params.get('token');
+    if(token) sessionStorage.setItem(STORAGE.token, token);
+  }
+}
+
+function buildIframeUrl(page){
+  let url = GAS_EXEC_URL + '?p=' + encodeURIComponent(page);
+  if(page==='Applicant'){
+    const job = sessionStorage.getItem(STORAGE.job);
+    const univ = sessionStorage.getItem(STORAGE.universitas);
+    if(job) url += '&job=' + encodeURIComponent(job);
+    if(univ) url += '&universitas=' + encodeURIComponent(univ);
+  }
+  else if(page==='Dashboard'){
+    const token = sessionStorage.getItem(STORAGE.token);
+    if(token) url += '&token=' + encodeURIComponent(token);
+  }
+  else if(page==='Index'){
+    // Meneruskan universitas yang dipilih di Landing supaya Index (dan
+    // selanjutnya goApply() di Index) tetap punya konteks universitas.
+    const univ = sessionStorage.getItem(STORAGE.universitas);
+    if(univ) url += '&universitas=' + encodeURIComponent(univ);
+  }
+  return url;
+}
+
+// Hanya dipakai SEKALI saat load pertama, untuk membaca ?p=... dari link
+// luar (mis. QR code / link email) dan menentukan halaman awal.
+function resolveInitialPage(){
+  const hashRaw = window.location.hash.replace('#','').toLowerCase().split('?')[0];
+  const hashPage = Object.prototype.hasOwnProperty.call(PAGE_MAP, hashRaw) ? PAGE_MAP[hashRaw] : null;
+  const hashParams = new URLSearchParams(window.location.hash.includes('?') ? window.location.hash.split('?')[1] : '');
+  if(hashPage) persistParams(hashPage, hashParams);
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const directP = urlParams.get('p');
+  let directPage = null;
+  if(directP){
+    const mapped = Object.keys(PAGE_MAP).find(function(k){return PAGE_MAP[k].toLowerCase()===directP.toLowerCase()});
+    if(mapped){
+      directPage = PAGE_MAP[mapped];
+      persistParams(directPage, urlParams);
+    }
+  }
+
+  const targetPage = directPage || hashPage || sessionStorage.getItem(STORAGE.lastPage) || 'Landing';
+
+  if(PROTECTED_PAGES.indexOf(targetPage) !== -1){
+    const isAuth = sessionStorage.getItem(STORAGE.auth) === '1';
+    if(!isAuth){
+      sessionStorage.removeItem(STORAGE.token);
+      return 'AdminLogin';
+    }
+  }
+  return targetPage;
+}
+
+function showLoader(){
+  errorBox.style.display='none';
+  loader.style.display='flex';
+  void loader.offsetWidth;
+  loader.classList.remove('hide');
+}
+function hideLoader(){
+  errorBox.style.display='none';
+  loader.classList.add('hide');
+  setTimeout(function(){if(loader.classList.contains('hide'))loader.style.display='none';},400);
+}
+function armFallbackTimeout(){
+  clearTimeout(fallbackTimer);
+  fallbackTimer=setTimeout(function(){
+    if(loader.style.display!=='none'){loader.style.display='none';errorBox.style.display='flex';}
+  },FALLBACK_TIMEOUT_MS);
+}
+function markAppReady(){clearTimeout(fallbackTimer);hideLoader();}
+
+// --- Navigasi internal ---------------------------------------------------
+// Iframe DI-REUSE (bukan clone/replace) supaya relay postMessage milik
+// Google Apps Script (google.script.run) tidak pernah kehilangan referensi
+// window-nya - cukup ganti src pada elemen iframe yang sama.
+function loadPage(page){
+  keepUrlClean();
+  sessionStorage.setItem(STORAGE.lastPage, page);
+  showLoader();
+  armFallbackTimeout();
+  frame.src = buildIframeUrl(page);
+}
+
+function onFrameLoad(){
+  clearTimeout(fallbackTimer);
+  setTimeout(markAppReady, 800);
+}
+
+window.addEventListener('DOMContentLoaded', function(){
+  const initialPage = resolveInitialPage();
+  // Bersihkan URL SEBELUM render pertama, supaya address bar tidak pernah
+  // sempat menampilkan hash/query walau hanya sekejap.
+  history.replaceState(null, '', ROOT_URL);
+  loadPage(initialPage);
+});
+
+// Kalau ada yang tetap mencoba mengubah hash (mis. bookmark lama, atau
+// kode lain di halaman ini), jangan navigasi ulang - cukup bersihkan URL.
+window.addEventListener('hashchange', keepUrlClean);
+
+window.addEventListener('message', function(e){
+  if(!isAllowedOrigin(e.origin))return;
+  if(!e.data || typeof e.data!=='object')return;
+  switch(e.data.type){
+    case 'AJINOMOTO_READY':
+      markAppReady();
+      break;
+    case 'AJINOMOTO_LOADING':
+      showLoader();
+      armFallbackTimeout();
+      break;
+    case 'AJINOMOTO_NAVIGATE':
+      if(e.data.page){
+        if(e.data.job)         sessionStorage.setItem(STORAGE.job, e.data.job);
+        if(e.data.universitas) sessionStorage.setItem(STORAGE.universitas, e.data.universitas);
+        if(e.data.token)       sessionStorage.setItem(STORAGE.token, e.data.token);
+        // Normalisasi 'index' / 'applicant' / dll (huruf kecil, dikirim oleh
+        // ajnGoTo() di halaman GAS) menjadi 'Index' / 'Applicant' / dll,
+        // supaya buildIframeUrl() dan Code.gs mencocokkan parameter p= dengan benar.
+        loadPage(normalizePageName(e.data.page));
+      }
+      break;
+    case 'AJINOMOTO_LOGIN_SUCCESS':
+      sessionStorage.setItem(STORAGE.auth, '1');
+      if(e.data.token) sessionStorage.setItem(STORAGE.token, e.data.token);
+      loadPage('Dashboard');
+      break;
+    case 'AJINOMOTO_LOGOUT':
+      sessionStorage.removeItem(STORAGE.auth);
+      sessionStorage.removeItem(STORAGE.token);
+      loadPage('AdminLogin');
+      break;
+  }
+});
+</script>
+
+</body>
+</html>
